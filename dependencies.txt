@@ -8,3 +8,4 @@ libxrandr-dev
 libxi-dev
 libxxf86vm-dev
 libxcursor-dev
+libcgal-dev
