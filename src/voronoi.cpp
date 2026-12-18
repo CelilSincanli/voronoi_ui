@@ -145,6 +145,7 @@ bool LoadPoints(const std::string& path, std::vector<Point_2>& points) {
         double x = 0.0;
         double y = 0.0;
         if (!(fields >> x >> y) || !std::isfinite(x) || !std::isfinite(y)) return false;
+        if (std::fabs(x) > kMaxCoordinate || std::fabs(y) > kMaxCoordinate) return false;
         fields >> std::ws;
         if (!fields.eof()) return false;  // extra text after the two numbers
 

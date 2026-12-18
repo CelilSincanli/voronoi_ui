@@ -35,9 +35,17 @@ std::vector<VoronoiCell> ComputeClippedCells(const std::vector<Point_2>& sites, 
 /// Returns false if the file cannot be written completely.
 bool SavePoints(const std::string& path, const std::vector<Point_2>& points);
 
+/// Maximum allowed absolute value of a coordinate loaded from a file.
+///
+/// Chosen so that the span between any two loaded coordinates (max - min) stays far below
+/// DBL_MAX and never overflows to infinity, keeping the plot's axis range finite and within
+/// a range ImPlot can handle. LoadPoints rejects any coordinate whose absolute value exceeds
+/// this limit.
+constexpr double kMaxCoordinate = 1.0e15;
+
 /// Reads a file written by SavePoints. Empty lines are allowed.
-/// On any error (missing file, malformed line, extra text, non-finite number) returns false and
-/// leaves `points` unchanged.
+/// On any error (missing file, malformed line, extra text, non-finite number, or a coordinate
+/// whose absolute value exceeds kMaxCoordinate) returns false and leaves `points` unchanged.
 bool LoadPoints(const std::string& path, std::vector<Point_2>& points);
 
 #endif  // VORONOI_HPP

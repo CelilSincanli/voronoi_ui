@@ -66,6 +66,13 @@ void VoronoiUI::RenderPlot(const ImVec2& size) {
         return;
     }
 
+    // Keep the visible range finite and within a range ImPlot can handle, even under
+    // extreme wheel zoom. Coordinates are bounded by kMaxCoordinate on load.
+    ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, -kMaxCoordinate, kMaxCoordinate);
+    ImPlot::SetupAxisLimitsConstraints(ImAxis_Y1, -kMaxCoordinate, kMaxCoordinate);
+    ImPlot::SetupAxisZoomConstraints(ImAxis_X1, 1e-6, 2.0 * kMaxCoordinate);
+    ImPlot::SetupAxisZoomConstraints(ImAxis_Y1, 1e-6, 2.0 * kMaxCoordinate);
+
     ImPlot::SetupAxes("X-Axis", "Y-Axis");
     ImPlot::SetupAxisLimits(ImAxis_X1, 0, 10);
     ImPlot::SetupAxisLimits(ImAxis_Y1, 0, 5);
