@@ -45,28 +45,24 @@ void VoronoiUI::RenderNewDiagramScreen() {
 }
 
 void VoronoiUI::RenderPlot(const ImVec2& size) {
-    // Fit view if requested
+    // Align Center: fit both axes to the plotted sites (with a 10% margin).
+    // With ImPlotFlags_Equal, ImPlot uses the larger units/pixel so every site stays visible.
+    const bool fit_view_was_set = fit_view && !sites.empty();  // remembered before fit_view is reset below
     if (fit_view && !sites.empty()) {
-        double min_x = sites[0].x(), max_x = sites[0].x();
-        double min_y = sites[0].y(), max_y = sites[0].y();
-        for (const auto& p : sites) {
-            min_x = std::min(min_x, p.x());
-            max_x = std::max(max_x, p.x());
-            min_y = std::min(min_y, p.y());
-            max_y = std::max(max_y, p.y());
-        }
-        double span_x = max_x - min_x;
-        double span_y = max_y - min_y;
-        double margin_x = span_x > 0 ? span_x * 0.1 : 1.0;
-        double margin_y = span_y > 0 ? span_y * 0.1 : 1.0;
-        ImPlot::SetNextAxesLimits(min_x - margin_x, max_x + margin_x,
-                                  min_y - margin_y, max_y + margin_y,
-                                  ImPlotCond_Always);
+        ImPlot::SetNextAxesToFit();
         fit_view = false;
     }
 
+    // Apply the fit margin for this frame so SetNextAxesToFit leaves the outermost
+    // sites strictly inside the view (read by ImPlot in EndPlot).
+    if (fit_view_was_set) {
+        ImPlot::PushStyleVar(ImPlotStyleVar_FitPadding, ImVec2(0.1f, 0.1f));
+    }
+
     if (!ImPlot::BeginPlot("Voronoi Space", size,
-                           ImPlotFlags_NoLegend | ImPlotFlags_NoFrame | ImPlotFlags_NoMenus)) {
+                           ImPlotFlags_NoLegend | ImPlotFlags_NoFrame | ImPlotFlags_NoMenus |
+                           ImPlotFlags_Equal)) {
+        if (fit_view_was_set) ImPlot::PopStyleVar();
         return;
     }
 
@@ -89,6 +85,7 @@ void VoronoiUI::RenderPlot(const ImVec2& size) {
     }
 
     ImPlot::EndPlot();
+    if (fit_view_was_set) ImPlot::PopStyleVar();
 }
 
 void VoronoiUI::HandlePlotMouse() {
