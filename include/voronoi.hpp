@@ -1,46 +1,43 @@
 #ifndef VORONOI_HPP
 #define VORONOI_HPP
 
+#include <string>
 #include <vector>
-#include <queue>
-#include <cmath>
-#include <iostream>
-#include <limits>
-#include <unordered_set>
-// CGAL includes
-#include <CGAL/Exact_predicates_inexact_constructions_kernel.h>
+
 #include <CGAL/Delaunay_triangulation_2.h>
-#include <CGAL/Voronoi_diagram_2.h>
-#include <CGAL/Delaunay_triangulation_adaptation_traits_2.h>
-#include <CGAL/Delaunay_triangulation_adaptation_policies_2.h>
+#include <CGAL/Exact_predicates_inexact_constructions_kernel.h>
 
-#include <boost/variant.hpp>
+typedef CGAL::Exact_predicates_inexact_constructions_kernel K;
+typedef CGAL::Delaunay_triangulation_2<K> DT;
+typedef K::Point_2 Point_2;
 
-// typedefs
-typedef CGAL::Exact_predicates_inexact_constructions_kernel                  K;
-typedef CGAL::Delaunay_triangulation_2<K>                                    DT;
-typedef CGAL::Delaunay_triangulation_adaptation_traits_2<DT>                 AT;
-typedef CGAL::Delaunay_triangulation_caching_degeneracy_removal_policy_2<DT> AP;
-typedef CGAL::Voronoi_diagram_2<DT,AT,AP>                                    VD;
-
-typedef AT::Site_2                    Site_2;
-typedef AT::Point_2                   Point_2;
-
-typedef VD::Locate_result             Locate_result;
-typedef VD::Vertex_handle             Vertex_handle;
-typedef VD::Face_handle               Face_handle;
-typedef VD::Halfedge_handle           Halfedge_handle;
-typedef VD::Ccb_halfedge_circulator   Ccb_halfedge_circulator;
-
-class GeometryUtils {
-    private:
-
-        inline void print_endpoint(Halfedge_handle e, bool is_src);
-    public:
-        std::map<Point_2, std::vector<Point_2>> voronoi_face_vertex_map;
-        std::vector<Point_2> voronoi_points;
-        void UpdateVoronoiFaces(const std::vector<Point_2>& points, std::map<Point_2, std::vector<Point_2>>& face_vertex_map);
-
+/// Axis-aligned rectangle with min_x < max_x and min_y < max_y.
+struct Box {
+    double min_x;
+    double min_y;
+    double max_x;
+    double max_y;
 };
 
-#endif // VORONOI_HPP
+/// One Voronoi cell, clipped to a box.
+struct VoronoiCell {
+    Point_2 site;
+    std::vector<Point_2> polygon;  ///< Convex, counter-clockwise, first vertex not repeated.
+};
+
+/// Computes the Voronoi cell of every distinct site, clipped to `box`.
+/// The cells cover the box exactly, without gaps or overlaps. Duplicate sites give one cell.
+/// Sites may lie outside the box; cells that do not intersect the box are left out.
+/// Works for any number of sites, including 0, 1, 2 and all sites on one line.
+std::vector<VoronoiCell> ComputeClippedCells(const std::vector<Point_2>& sites, const Box& box);
+
+/// Writes one "x y" line per point, with enough digits to read back the same doubles.
+/// Returns false if the file cannot be written completely.
+bool SavePoints(const std::string& path, const std::vector<Point_2>& points);
+
+/// Reads a file written by SavePoints. Empty lines are allowed.
+/// On any error (missing file, malformed line, extra text, non-finite number) returns false and
+/// leaves `points` unchanged.
+bool LoadPoints(const std::string& path, std::vector<Point_2>& points);
+
+#endif  // VORONOI_HPP

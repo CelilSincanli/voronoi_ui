@@ -13,6 +13,7 @@ add_executable(${PROJECT_NAME}
     src/main.cpp
     src/${PROJECT_NAME}.cpp
     src/voronoi.cpp
+    src/diagram_screen.cpp
     include/third_parties/imgui/imgui.cpp
     include/third_parties/imgui/imgui_draw.cpp
     include/third_parties/imgui/imgui_tables.cpp

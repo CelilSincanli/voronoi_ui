@@ -1,59 +1,158 @@
 #include "voronoi.hpp"
 
-#include <unordered_set>
-#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <map>
+#include <sstream>
 
+namespace {
 
-void GeometryUtils::UpdateVoronoiFaces(const std::vector<Point_2>& points, std::map<Point_2, std::vector<Point_2>>& face_vertex_map) {
-    VD vd;
+// Clips a counter-clockwise polygon to the points at least as close to `site` as to `neighbour`.
+std::vector<Point_2> ClipByBisector(const std::vector<Point_2>& poly,
+                                    const Point_2& site,
+                                    const Point_2& neighbour) {
+    const double nx = neighbour.x() - site.x();
+    const double ny = neighbour.y() - site.y();
 
-    // Insert points into the Voronoi diagram
-    for (const auto& p : points) {
-        vd.insert(Site_2(p));
-    }
+    // Signed distance (scaled) from the bisector, negative on the side of `site`.
+    // Measured from the site so that it stays accurate far from the origin.
+    const double half = 0.5 * (nx * nx + ny * ny);
+    auto side = [&](const Point_2& p) {
+        return (p.x() - site.x()) * nx + (p.y() - site.y()) * ny - half;
+    };
+    auto inside = [&](const Point_2& p) { return side(p) <= 0.0; };
+    auto intersect = [&](const Point_2& p1, const Point_2& p2) {
+        const double d1 = side(p1);
+        const double t = d1 / (d1 - side(p2));
+        return Point_2(p1.x() + t * (p2.x() - p1.x()), p1.y() + t * (p2.y() - p1.y()));
+    };
 
-    // Ensure the Voronoi diagram is valid
-    assert(vd.is_valid());
+    std::vector<Point_2> result;
+    if (poly.empty()) return result;
 
-    // Process each point and update the face_vertex_map
-    for (const auto& p : points) {
-        Locate_result lr = vd.locate(p);
+    size_t n = poly.size();
+    for (size_t i = 0; i < n; ++i) {
+        const Point_2& cur = poly[i];
+        const Point_2& prev = poly[(i + n - 1) % n];
+        bool cur_in = inside(cur);
+        bool prev_in = inside(prev);
 
-        if (const Vertex_handle* v = boost::get<Vertex_handle>(&lr)) {
-            // Handle vertex case (optional, not stored in face_vertex_map)
-        } else if (const Halfedge_handle* e = boost::get<Halfedge_handle>(&lr)) {
-            // Handle edge case (optional, not stored in face_vertex_map)
-        } else if (const Face_handle* f = boost::get<Face_handle>(&lr)) {
-            // Extract vertices of the Voronoi face
-            std::vector<Point_2> face_vertices;
-            Ccb_halfedge_circulator ec_start = (*f)->ccb();
-            Ccb_halfedge_circulator ec = ec_start;
-            do {
-                if (ec->has_target()) {
-                    Point_2 pt = ec->target()->point();
-                    face_vertices.push_back(pt);
-                } else {
-                    // Optional: handle points at infinity
-                }
-            } while (++ec != ec_start);
-
-            // Store the face vertices in the map
-            face_vertex_map[p] = face_vertices;
+        if (cur_in) {
+            if (!prev_in) {
+                result.push_back(intersect(prev, cur));
+            }
+            result.push_back(cur);
+        } else if (prev_in) {
+            result.push_back(intersect(prev, cur));
         }
     }
+    return result;
 }
 
-inline void GeometryUtils::print_endpoint(Halfedge_handle e, bool is_src) {
-    std::cout << "\t";
-    if (is_src) {
-        if (e->has_source())
-            std::cout << e->source()->point() << std::endl;
-        else
-            std::cout << "point at infinity" << std::endl;
-    } else {
-        if (e->has_target())
-            std::cout << e->target()->point() << std::endl;
-        else
-            std::cout << "point at infinity" << std::endl;
+// Area of a counter-clockwise polygon, as a fan of triangles around its first vertex.
+double PolygonArea(const std::vector<Point_2>& poly) {
+    double twice_area = 0.0;
+    for (size_t i = 2; i < poly.size(); ++i) {
+        const double ax = poly[i - 1].x() - poly[0].x();
+        const double ay = poly[i - 1].y() - poly[0].y();
+        const double bx = poly[i].x() - poly[0].x();
+        const double by = poly[i].y() - poly[0].y();
+        twice_area += ax * by - bx * ay;
     }
+    return 0.5 * twice_area;
+}
+
+}  // anonymous namespace
+
+std::vector<VoronoiCell> ComputeClippedCells(const std::vector<Point_2>& sites, const Box& box) {
+    std::vector<VoronoiCell> cells;
+    if (sites.empty()) return cells;
+
+    // Build Delaunay triangulation.
+    DT dt;
+    dt.insert(sites.begin(), sites.end());
+
+    // Every edge joins two sites whose cells may touch.
+    std::map<DT::Vertex_handle, std::vector<Point_2>> neighbours;
+    for (auto e = dt.finite_edges_begin(); e != dt.finite_edges_end(); ++e) {
+        DT::Vertex_handle v1 = e->first->vertex(dt.cw(e->second));
+        DT::Vertex_handle v2 = e->first->vertex(dt.ccw(e->second));
+        neighbours[v1].push_back(v2->point());
+        neighbours[v2].push_back(v1->point());
+    }
+
+    // For each vertex, clip the box by all bisectors with its neighbours.
+    for (auto v = dt.finite_vertices_begin(); v != dt.finite_vertices_end(); ++v) {
+        DT::Vertex_handle vh = v;
+        Point_2 site = vh->point();
+
+        // Start with the box as a CCW polygon.
+        std::vector<Point_2> poly = {
+            Point_2(box.min_x, box.min_y),
+            Point_2(box.max_x, box.min_y),
+            Point_2(box.max_x, box.max_y),
+            Point_2(box.min_x, box.max_y)
+        };
+
+        // Clip by each neighbour's bisector.
+        auto it = neighbours.find(vh);
+        if (it != neighbours.end()) {
+            for (const auto& nb : it->second) {
+                poly = ClipByBisector(poly, site, nb);
+                if (poly.size() < 3) break;
+            }
+        }
+
+        // Leave out cells that miss the box. The limit is relative, so zooming in is safe.
+        const double box_area = (box.max_x - box.min_x) * (box.max_y - box.min_y);
+        if (PolygonArea(poly) <= 1e-14 * box_area) continue;
+
+        VoronoiCell cell;
+        cell.site = site;
+        cell.polygon = poly;
+        cells.push_back(cell);
+    }
+
+    return cells;
+}
+
+bool SavePoints(const std::string& path, const std::vector<Point_2>& points) {
+    std::ofstream ofs(path);
+    if (!ofs.is_open()) return false;
+
+    ofs << std::setprecision(17);  // enough digits to restore every double exactly
+    for (const auto& p : points) {
+        ofs << p.x() << ' ' << p.y() << '\n';
+    }
+
+    ofs.flush();
+    if (ofs.bad()) return false;
+    return true;
+}
+
+bool LoadPoints(const std::string& path, std::vector<Point_2>& points) {
+    std::ifstream ifs(path);
+    if (!ifs.is_open()) return false;
+
+    std::vector<Point_2> result;
+    std::string line;
+
+    while (std::getline(ifs, line)) {
+        if (line.find_first_not_of(" \t\r") == std::string::npos) continue;  // blank line
+
+        std::istringstream fields(line);
+        double x = 0.0;
+        double y = 0.0;
+        if (!(fields >> x >> y) || !std::isfinite(x) || !std::isfinite(y)) return false;
+        fields >> std::ws;
+        if (!fields.eof()) return false;  // extra text after the two numbers
+
+        result.emplace_back(x, y);
+    }
+
+    if (ifs.bad()) return false;
+
+    points = std::move(result);
+    return true;
 }

@@ -20,7 +20,7 @@
 
 #include "voronoi.hpp"
 
-class VoronoiUI : private GeometryUtils {
+class VoronoiUI {
 public:
     VoronoiUI();
     ~VoronoiUI();
@@ -36,12 +36,6 @@ private:
     ImFont* iconFont;
     ImFont* iconFont2;
     
-    struct PlotData {
-        std::array<float, 1000> x_data; // X-axis data
-        std::array<float, 1000> y_data; // Y-axis data
-        int point_count = 0;            // Number of points
-    };
-
     struct Notification {
         std::string title;
         std::string text;
@@ -49,12 +43,26 @@ private:
         float duration;
     };
     
-    PlotData plotData;
-    
+    static constexpr std::size_t kMaxPoints = 1000;
+
+    std::vector<Point_2> sites;        // Points placed by the user, in the order they were added
+    std::vector<VoronoiCell> cells;    // Cells of `sites`, clipped to `cells_view`
+    Box cells_view{0, 0, 0, 0};        // Visible area that `cells` was computed for
+    bool show_cells = false;           // Set by the Draw button
+    bool cells_outdated = true;        // Set whenever `sites` changes
+    bool fit_view = false;             // Asks the next frame to fit the axes to `sites`
+    char file_path[256] = "voronoi_points.txt";
+
     std::vector<Notification> notifications;
 
     void RenderMainScreen();
     void RenderNewDiagramScreen();
+    void RenderPlot(const ImVec2& size);
+    void HandlePlotMouse();
+    void DrawCells();
+    void RenderControls(float width, float height);
+    void SaveDiagram();
+    bool LoadDiagram();
     void CustomizeImPlotInputMap();
     void ShowNotifications(const std::string& title, const std::string& text, float duration_ms);
     void RenderNotification();

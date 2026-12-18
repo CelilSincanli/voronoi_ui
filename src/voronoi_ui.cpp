@@ -1,6 +1,7 @@
 #include "voronoi_ui.hpp"
 #include "stb_image.h"
 #include <iostream>
+#include <algorithm>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -10,7 +11,7 @@ void glfw_error_callback(int error, const char* description) {
     std::cerr << "GLFW Error " << error << ": " << description << std::endl;
 }
 
-VoronoiUI::VoronoiUI() : window(nullptr), mainFont(nullptr), headingFont(nullptr), iconFont(nullptr), currentScreen(MAIN_SCREEN)  {}
+VoronoiUI::VoronoiUI() : window(nullptr), mainFont(nullptr), headingFont(nullptr), iconFont(nullptr), iconFont2(nullptr), currentScreen(MAIN_SCREEN)  {}
 
 VoronoiUI::~VoronoiUI() {
     Cleanup();
@@ -117,7 +118,7 @@ void VoronoiUI::Run() {
 void VoronoiUI::RenderUI() {
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
-    ImGui::Begin("Voronoi Diagram Playground", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+    ImGui::Begin("Voronoi Diagram Playground", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus);
 
     if (currentScreen == MAIN_SCREEN) {
         RenderMainScreen();
@@ -126,6 +127,8 @@ void VoronoiUI::RenderUI() {
     }
 
     ImGui::End();
+
+    RenderNotification();
 }
 
 void VoronoiUI::RenderMainScreen() {
@@ -179,151 +182,10 @@ void VoronoiUI::RenderMainScreen() {
     ImGui::SameLine();
 
     if (ImGui::Button("Load Diagram", ImVec2(button_width, button_height))) {
-        std::cout << "Load Diagram button clicked!" << std::endl;
-    }
-}
-
-void VoronoiUI::RenderNewDiagramScreen() {
-    ImGui::Spacing();
-
-    ImGuiIO& io = ImGui::GetIO();
-    float screenWidth = io.DisplaySize.x;
-    float screenHeight = io.DisplaySize.y;
-
-    float frameWidth1 = screenWidth * 0.99f;
-    float frameHeight1 = screenHeight * 0.06f;
-
-    float frameWidth2 = screenWidth * 0.72f;
-    float frameHeight2 = screenHeight * 0.88f;
-
-    float frameWidth3 = screenWidth * 0.25f;
-    float frameHeight3 = screenHeight * 0.88f;
-
-    ImGui::BeginChild("FrameArea", ImVec2(frameWidth1, frameHeight1), false, ImGuiWindowFlags_NoScrollbar);
-    {
-        ImGui::PushFont(iconFont2);
-        if (ImGui::Button("U", ImVec2(50.0f, 35.0f))) {
-            currentScreen = MAIN_SCREEN;
-        }
-        ImGui::PopFont();
-    }
-    ImGui::EndChild();
-
-    ImGui::SetCursorPos(ImVec2((screenWidth - frameWidth2) * 0.015f, frameHeight1 + 20.0f)); // Centered horizontally, below the first frame
-    ImGui::BeginChild("CoordinateFrame", ImVec2(frameWidth2, frameHeight2), false, ImGuiWindowFlags_NoScrollbar);
-    {
-        static float x_data[1000];
-        static float y_data[1000];
-        static int point_count = 0;
-
-        ImVec2 availableSize = ImGui::GetContentRegionAvail();
-
-      if (ImPlot::BeginPlot("Voronoi Space", availableSize,  ImPlotFlags_NoLegend | ImPlotFlags_NoFrame | ImPlotFlags_NoMenus)){
-            ImPlot::SetupAxes("X-Axis", "Y-Axis");
-            ImPlot::SetupAxisLimits(ImAxis_X1, 0, 10);
-            ImPlot::SetupAxisLimits(ImAxis_Y1, 0, 5);
-
-            if (ImPlot::IsPlotHovered() && ImGui::IsMouseClicked(0)) {
-                ImPlotPoint mousePos = ImPlot::GetPlotMousePos();
-                if (voronoi_points.size() < 1000) {
-                    std::cout << "Mouse Position: (" << mousePos.x << ", " << mousePos.y << ")\n";
-                    voronoi_points.push_back(Point_2(static_cast<double>(mousePos.x), static_cast<double>(mousePos.y)));
-                    std::cout << "Last added point: (" << voronoi_points.back().x() << ", " << voronoi_points.back().y() << ")\n";
-                
-                    plotData.x_data[plotData.point_count] = mousePos.x;
-                    plotData.y_data[plotData.point_count] = mousePos.y;
-                    plotData.point_count++;
-                }else{
-                    ShowNotifications("Error", "Maximum number of points reached (1000).", 3000);
-                }
-            }
-
-            if (ImPlot::IsPlotHovered() && ImGui::IsMouseClicked(1)) { // Right mouse button
-                if (voronoi_points.size() > 0) {
-                    voronoi_points.pop_back();
-                    plotData.point_count--; 
-                    plotData.x_data[plotData.point_count] = 0.0f; 
-                    plotData.y_data[plotData.point_count] = 0.0f; 
-                }
-            }
-            if (voronoi_points.size() > 0) {
-                ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 5.0f, ImVec4(255.0f / 255.0f, 125.0f / 255.0f, 125.0f / 255.0f, 1.0f));
-                ImPlot::PlotScatter("Voronoi Points", plotData.x_data.data(), plotData.y_data.data(), plotData.point_count);
-            }
-
-            if (ImPlot::IsPlotHovered() && ImGui::IsMouseDown(2)) { // Middle mouse button
-                 // Implement custom panning logic here if needed
-                 // For example, adjust axis limits based on mouse movement
-            }
-
-            ImPlot::EndPlot();
+        if (LoadDiagram()) {
+            currentScreen = NEW_DIAGRAM_SCREEN;
         }
     }
-    ImGui::EndChild();
-
-    ImGui::SetCursorPos(ImVec2(screenWidth - frameWidth3 - 10.0f, frameHeight1 + 20.0f)); // Positioned on the right, below the first frame
-    ImGui::BeginChild("RightFrame", ImVec2(frameWidth3, frameHeight3), false, ImGuiWindowFlags_NoScrollbar);
-    {
-        RenderNotification();
-        
-        const char* drawButtonText = "Draw";
-        ImVec2 textSize = ImGui::CalcTextSize(drawButtonText);
-
-        float buttonWidth = textSize.x * 4.0f;
-        float buttonHeight = textSize.y * 2.0f;
-
-        float buttonX = (frameWidth3 - buttonWidth) * 0.5f;
-        float buttonY = 20.0f;
-        ImGui::SetCursorPos(ImVec2(buttonX, buttonY));
-        if (ImGui::Button(drawButtonText, ImVec2(buttonWidth, buttonHeight))) {
-            
-            if (voronoi_points.size() < 1) {
-                ShowNotifications("Error", "Please add at least one point to the diagram.", 3000);
-            }
-            else {
-                UpdateVoronoiFaces(voronoi_points, voronoi_face_vertex_map);
-                
-                std::cout << "Voronoi Faces and their Vertices:\n";
-
-                for (const auto& [site, vertices] : voronoi_face_vertex_map) {
-                    // Print the site point of the face
-                    std::cout << "Face for Site Point (" << site.x() << ", " << site.y() << "):\n";
-
-                    // Print all vertices of the face
-                    for (const auto& vertex : vertices) {
-                        std::cout << "\tVertex: (" << vertex.x() << ", " << vertex.y() << ")\n";
-                    }
-
-                    // Add a separator for clarity
-                    std::cout << "-----------------------------------\n";
-                }
-            }
-
-        }
-
-        const char* saveButtonText = "Save Diagram";
-        buttonY += buttonHeight + 10.0f;
-        ImGui::SetCursorPos(ImVec2(buttonX, buttonY));
-        if (ImGui::Button(saveButtonText, ImVec2(buttonWidth, buttonHeight))) {
-            if (voronoi_points.size() < 1) {
-                ShowNotifications("Error", "Please add at least one point to the diagram.", 3000);
-            }
-
-        }
-
-        const char* alignCenterText = "Align Center";
-        textSize = ImGui::CalcTextSize(alignCenterText);
-
-        buttonX = (frameWidth3 - buttonWidth) * 0.5f;
-        buttonY = frameHeight3 - buttonHeight - 20.0f;
-        ImGui::SetCursorPos(ImVec2(buttonX, buttonY));
-        if (ImGui::Button(alignCenterText, ImVec2(buttonWidth, buttonHeight))) {
-            if (voronoi_points.size() < 1) {
-                ShowNotifications("Error", "Please add at least one point to the diagram.", 3000);
-            }
-        }
-    }
-    ImGui::EndChild();
 }
 
 void VoronoiUI::CustomizeImPlotInputMap() {
@@ -334,6 +196,9 @@ void VoronoiUI::CustomizeImPlotInputMap() {
 
     inputMap.Select = ImGuiMouseButton_Right;
     inputMap.SelectMod = 0;
+
+    // Fit on middle double-click: left clicks place points, often in quick succession.
+    inputMap.Fit = ImGuiMouseButton_Middle;
 
 }
 
@@ -347,35 +212,40 @@ void VoronoiUI::ShowNotifications(const std::string& title, const std::string& t
 }
 
 void VoronoiUI::RenderNotification() {
-    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 250, ImGui::GetIO().DisplaySize.y - 100), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(240, 80), ImGuiCond_Always);
-
-    for (int notification_index = 0; notification_index < notifications.size();)
-    {
-        Notification& notification = notifications[notification_index];
-        float elapsed_time = std::chrono::duration<float>(std::chrono::steady_clock::now() - notification.start_time).count();
-
-        if(elapsed_time > notification.duration) {
-            notifications.erase(notifications.begin() + notification_index);
-        }else{
-            ImGui::Begin("Notification", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
-            ImGui::Text("%s", notification.title.c_str());
-            ImGui::Separator();
-            ImGui::TextWrapped("%s", notification.text.c_str());
-            ImGui::End();
-            notification_index++;
-        }
+    const auto now = std::chrono::steady_clock::now();
+    notifications.erase(std::remove_if(notifications.begin(), notifications.end(),
+        [&](const Notification& n) {
+            return std::chrono::duration<float>(now - n.start_time).count() > n.duration;
+        }),
+        notifications.end());
+    if (notifications.empty()) {
+        return;
     }
-    
+
+    // Above the "Align Center" button, growing upwards. NoInputs lets clicks through.
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(screen.x - 10, screen.y - 95), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+    ImGui::SetNextWindowSize(ImVec2(240, 0), ImGuiCond_Always);
+    ImGui::Begin("Notification", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings |
+                                          ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing);
+    for (const Notification& notification : notifications) {
+        ImGui::TextUnformatted(notification.title.c_str());
+        ImGui::Separator();
+        ImGui::TextWrapped("%s", notification.text.c_str());
+        ImGui::Spacing();
+    }
+    ImGui::End();
 }
 
 void VoronoiUI::Cleanup() {
     if (window) {
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplGlfw_Shutdown();
+        ImPlot::DestroyContext();
         ImGui::DestroyContext();
         glfwDestroyWindow(window);
         glfwTerminate();
+        window = nullptr;
     }
-    ImPlot::DestroyContext();
 }
