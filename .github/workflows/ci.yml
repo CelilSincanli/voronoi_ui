@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  push:
+    branches: [master, "feature/**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+  # Build tools, libraries, and a virtual X display with software OpenGL for the UI test.
+  APT_PACKAGES: >-
+    build-essential cmake libcgal-dev libglfw3-dev libgl-dev
+    libgl1-mesa-dri xvfb xauth dpkg-dev file
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends $APT_PACKAGES
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVORONOI_BUILD_TESTS=ON -Wno-dev
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Test (geometry, colours, UI)
+        working-directory: build
+        run: xvfb-run -a -s "-screen 0 1280x720x24" ctest --output-on-failure
+
+  package:
+    # Built on the oldest supported Ubuntu so one .deb installs on 20.04, 22.04 and 24.04.
+    name: Package (built on Ubuntu 20.04)
+    runs-on: ubuntu-latest
+    container: ubuntu:20.04
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends $APT_PACKAGES
+
+      - uses: actions/checkout@v7
+
+      - name: Check that a release tag matches the CMake project version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match project version $version in CMakeLists.txt"
+            exit 1
+          fi
+
+      - name: Build and test
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVORONOI_BUILD_TESTS=ON -Wno-dev
+          cmake --build build -j"$(nproc)"
+          cd build && xvfb-run -a -s "-screen 0 1280x720x24" ctest --output-on-failure
+
+      - name: Create .deb and .tar.gz
+        working-directory: build
+        run: |
+          cpack -G "DEB;TGZ"
+          mkdir -p ../dist
+          mv voronoi-ui_*.deb voronoi-ui-*.tar.gz ../dist/
+          cd ../dist && sha256sum * > SHA256SUMS
+          dpkg-deb --info voronoi-ui_*.deb
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: dist
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v tag="$GITHUB_REF_NAME" '
+            $0 ~ "^## " tag "( |$)" { found = 1; next }
+            found && /^## /         { exit }
+            found                   { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::CHANGELOG.md has no section for $GITHUB_REF_NAME"
+            exit 1
+          fi
+          cat >> notes.md <<'EOF'
+
+          ### Install (Ubuntu 20.04, 22.04, 24.04 — x86_64)
+          ```bash
+          sudo apt install ./voronoi-ui_*_amd64.deb
+          voronoi_ui
+          ```
+          Or unpack the `.tar.gz` and run `bin/voronoi_ui` (needs `libglfw3`, `libgmp10` and OpenGL 3.3).
+          Example point files are in `/usr/share/doc/voronoi_ui/examples/`.
+
+          The binaries include CGAL code under GPL-3.0-or-later; see `THIRD_PARTY_NOTICES.md`.
+          EOF
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Voronoi UI $GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            --verify-tag
