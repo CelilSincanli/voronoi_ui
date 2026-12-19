@@ -77,8 +77,38 @@ void VoronoiUI::RenderPlot(const ImVec2& size) {
     // extreme wheel zoom. Coordinates are bounded by kMaxCoordinate on load.
     ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, -kMaxCoordinate, kMaxCoordinate);
     ImPlot::SetupAxisLimitsConstraints(ImAxis_Y1, -kMaxCoordinate, kMaxCoordinate);
-    ImPlot::SetupAxisZoomConstraints(ImAxis_X1, 1e-6, 2.0 * kMaxCoordinate);
-    ImPlot::SetupAxisZoomConstraints(ImAxis_Y1, 1e-6, 2.0 * kMaxCoordinate);
+
+    // Zoom limits: at most 10x in and 10x out, measured from the shape's borders.
+    // 1x is the view Align Center gives: upp_fit = max(1.2*bw/px_w, 1.2*bh/px_h).
+    // With no sites, or when bw==0 and bh==0, use upp_fit = 10.0/px_w.
+    if (plot_px.x >= 1.0f && plot_px.y >= 1.0f) {
+        double bw = 0.0, bh = 0.0;
+        if (!sites.empty()) {
+            double min_x = sites[0].x(), max_x = sites[0].x();
+            double min_y = sites[0].y(), max_y = sites[0].y();
+            for (const auto& p : sites) {
+                if (p.x() < min_x) min_x = p.x();
+                if (p.x() > max_x) max_x = p.x();
+                if (p.y() < min_y) min_y = p.y();
+                if (p.y() > max_y) max_y = p.y();
+            }
+            bw = max_x - min_x;
+            bh = max_y - min_y;
+        }
+        double upp_fit;
+        if (bw == 0.0 && bh == 0.0) {
+            upp_fit = 10.0 / static_cast<double>(plot_px.x);
+        } else {
+            upp_fit = std::max(1.2 * bw / static_cast<double>(plot_px.x),
+                               1.2 * bh / static_cast<double>(plot_px.y));
+        }
+        double x_min = (upp_fit / 10.0) * static_cast<double>(plot_px.x);
+        double x_max = (upp_fit * 10.0) * static_cast<double>(plot_px.x);
+        double y_min = (upp_fit / 10.0) * static_cast<double>(plot_px.y);
+        double y_max = (upp_fit * 10.0) * static_cast<double>(plot_px.y);
+        ImPlot::SetupAxisZoomConstraints(ImAxis_X1, x_min, x_max);
+        ImPlot::SetupAxisZoomConstraints(ImAxis_Y1, y_min, y_max);
+    }
 
     ImPlot::SetupAxes("X-Axis", "Y-Axis");
     ImPlot::SetupAxisLimits(ImAxis_X1, 0, 10);
@@ -97,6 +127,9 @@ void VoronoiUI::RenderPlot(const ImVec2& size) {
         ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 5.0f, ImVec4(1.0f, 0.49f, 0.49f, 1.0f));
         ImPlot::PlotScatter("Voronoi Points", xs.data(), ys.data(), static_cast<int>(sites.size()));
     }
+
+    // Record the plot size for the NEXT frame's zoom constraints (locks the setup).
+    plot_px = ImPlot::GetPlotSize();
 
     ImPlot::EndPlot();
     if (fit_view_was_set) ImPlot::PopStyleVar();

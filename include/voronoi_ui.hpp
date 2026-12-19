@@ -59,6 +59,7 @@ private:
 
     std::vector<int> cell_colours;                              // One palette index per cell
     std::map<std::pair<double, double>, int> site_colour;       // site (x,y) -> last palette index
+    ImVec2 plot_px{0.0f, 0.0f};                                  // Plot size in pixels (previous frame)
 
     void RenderMainScreen();
     void RenderNewDiagramScreen();
