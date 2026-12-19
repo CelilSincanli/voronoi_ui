@@ -3,17 +3,24 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
-// Deterministic hue in [0,1) from site coordinates so a cell keeps its colour
-// even when other sites are added or removed.
-float SiteHue(const Point_2& p) {
-    std::uint64_t h = std::hash<double>{}(p.x()) * 31 + std::hash<double>{}(p.y());
-    h = (h ^ (h >> 32)) * 0x9E3779B97F4A7C15ull;  // spread nearby coordinates over all hues
-    return static_cast<float>(h >> 54) / 1024.0f;
-}
+// 8 fill colours (RGBA, alpha 150) used for the Voronoi cells.
+const std::array<ImU32, 8> kPalette = {
+    IM_COL32(78, 121, 167, 150),
+    IM_COL32(242, 142, 43, 150),
+    IM_COL32(225, 87, 89, 150),
+    IM_COL32(118, 183, 178, 150),
+    IM_COL32(89, 161, 79, 150),
+    IM_COL32(237, 201, 72, 150),
+    IM_COL32(176, 122, 161, 150),
+    IM_COL32(156, 117, 95, 150),
+};
 
 } // namespace
 
@@ -129,6 +136,30 @@ void VoronoiUI::DrawCells() {
         cells = ComputeClippedCells(sites, area);
         cells_view = area;
         cells_outdated = false;
+
+        // Colour the cells so neighbours never share a colour.
+        std::vector<int> preferred(cells.size(), -1);
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            auto it = site_colour.find(std::make_pair(cells[i].site.x(), cells[i].site.y()));
+            if (it != site_colour.end()) preferred[i] = it->second;
+        }
+        cell_colours = ColourCells(cells, static_cast<int>(kPalette.size()), preferred);
+
+        // Rebuild site_colour so it keeps the entry of every site still in `sites`
+        // (a cell panned out of view keeps its colour when it comes back), then sets
+        // the current cells' entries to their new colours. Sites that were removed
+        // (no longer in `sites`) are dropped.
+        std::map<std::pair<double, double>, int> new_site_colour;
+        for (const auto& p : sites) {
+            auto it = site_colour.find(std::make_pair(p.x(), p.y()));
+            if (it != site_colour.end()) {
+                new_site_colour.emplace(std::make_pair(p.x(), p.y()), it->second);
+            }
+        }
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            new_site_colour[std::make_pair(cells[i].site.x(), cells[i].site.y())] = cell_colours[i];
+        }
+        site_colour = std::move(new_site_colour);
     }
 
     if (cells.empty()) return;
@@ -137,7 +168,8 @@ void VoronoiUI::DrawCells() {
     ImPlot::PushPlotClipRect();
 
     // First pass: fills
-    for (const auto& cell : cells) {
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        const auto& cell = cells[i];
         if (cell.polygon.size() < 3) continue;
         std::vector<ImVec2> pts;
         pts.reserve(cell.polygon.size());
@@ -145,8 +177,7 @@ void VoronoiUI::DrawCells() {
             ImVec2 px = ImPlot::PlotToPixels(p.x(), p.y());
             pts.push_back(px);
         }
-        float hue = SiteHue(cell.site);
-        ImU32 col = ImU32(ImColor::HSV(hue, 0.55f, 0.65f, 0.55f));
+        ImU32 col = kPalette[cell_colours[i] % static_cast<int>(kPalette.size())];
         dl->AddConvexPolyFilled(pts.data(), static_cast<int>(pts.size()), col);
     }
 

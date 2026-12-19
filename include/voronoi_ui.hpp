@@ -10,6 +10,8 @@
 #include <string>
 #include <array>
 #include <chrono>
+#include <map>
+#include <utility>
 #include <vector>
 #include <algorithm>
 #include <cassert>
@@ -54,6 +56,9 @@ private:
     char file_path[256] = "voronoi_points.txt";
 
     std::vector<Notification> notifications;
+
+    std::vector<int> cell_colours;                              // One palette index per cell
+    std::map<std::pair<double, double>, int> site_colour;       // site (x,y) -> last palette index
 
     void RenderMainScreen();
     void RenderNewDiagramScreen();

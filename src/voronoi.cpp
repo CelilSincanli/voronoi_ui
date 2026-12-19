@@ -1,10 +1,14 @@
 #include "voronoi.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <set>
 #include <sstream>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -114,7 +118,84 @@ std::vector<VoronoiCell> ComputeClippedCells(const std::vector<Point_2>& sites, 
         cells.push_back(cell);
     }
 
+    // Fill symmetric neighbour lists using the Delaunay pairs, keeping only cells that
+    // survived the clip (i.e. are present in the returned vector).
+    const std::size_t n = cells.size();
+    std::map<std::pair<double, double>, std::size_t> site_to_index;
+    for (std::size_t i = 0; i < n; ++i) {
+        site_to_index.emplace(std::make_pair(cells[i].site.x(), cells[i].site.y()), i);
+    }
+    // Rebuild neighbour lists from the Delaunay edges directly (deduplicated, symmetric).
+    for (std::size_t i = 0; i < n; ++i) cells[i].neighbours.clear();
+    for (auto e = dt.finite_edges_begin(); e != dt.finite_edges_end(); ++e) {
+        DT::Vertex_handle v1 = e->first->vertex(dt.cw(e->second));
+        DT::Vertex_handle v2 = e->first->vertex(dt.ccw(e->second));
+        auto it1 = site_to_index.find(std::make_pair(v1->point().x(), v1->point().y()));
+        auto it2 = site_to_index.find(std::make_pair(v2->point().x(), v2->point().y()));
+        if (it1 == site_to_index.end() || it2 == site_to_index.end()) continue;
+        const std::size_t a = it1->second;
+        const std::size_t b = it2->second;
+        if (a == b) continue;
+        if (std::find(cells[a].neighbours.begin(), cells[a].neighbours.end(), b) == cells[a].neighbours.end())
+            cells[a].neighbours.push_back(b);
+        if (std::find(cells[b].neighbours.begin(), cells[b].neighbours.end(), a) == cells[b].neighbours.end())
+            cells[b].neighbours.push_back(a);
+    }
+
     return cells;
+}
+
+std::vector<int> ColourCells(const std::vector<VoronoiCell>& cells, int palette_size, const std::vector<int>& preferred) {
+    const std::size_t n = cells.size();
+    std::vector<int> colour(n, -1);
+    if (n == 0) return colour;
+    if (palette_size < 1) palette_size = 1;
+
+    // Smallest-last order: repeatedly remove a cell with the fewest remaining neighbours.
+    std::vector<std::size_t> order;
+    order.reserve(n);
+    std::vector<bool> removed(n, false);
+    for (std::size_t step = 0; step < n; ++step) {
+        std::size_t best = 0;
+        std::size_t best_deg = n;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (removed[i]) continue;
+            std::size_t deg = 0;
+            for (std::size_t nb : cells[i].neighbours) {
+                if (!removed[nb]) ++deg;
+            }
+            if (deg < best_deg) {
+                best_deg = deg;
+                best = i;
+                if (deg == 0) break;
+            }
+        }
+        removed[best] = true;
+        order.push_back(best);
+    }
+
+    // Colour in REVERSE removal order: each cell has at most 5 already-coloured neighbours.
+    // A `preferred` vector is only honoured when it is exactly the right size; otherwise
+    // it is treated as "none" (see the header contract).
+    const bool use_preferred = (preferred.size() == n);
+    for (std::size_t k = n; k-- > 0;) {
+        const std::size_t i = order[k];
+        std::vector<bool> used(palette_size, false);
+        for (std::size_t nb : cells[i].neighbours) {
+            if (colour[nb] >= 0 && colour[nb] < palette_size) used[colour[nb]] = true;
+        }
+        int choice = -1;
+        if (use_preferred && preferred[i] >= 0 &&
+            preferred[i] < palette_size && !used[preferred[i]]) {
+            choice = preferred[i];
+        } else {
+            for (int c = 0; c < palette_size; ++c) {
+                if (!used[c]) { choice = c; break; }
+            }
+        }
+        colour[i] = choice;
+    }
+    return colour;
 }
 
 bool SavePoints(const std::string& path, const std::vector<Point_2>& points) {

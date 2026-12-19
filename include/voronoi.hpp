@@ -23,6 +23,7 @@ struct Box {
 struct VoronoiCell {
     Point_2 site;
     std::vector<Point_2> polygon;  ///< Convex, counter-clockwise, first vertex not repeated.
+    std::vector<std::size_t> neighbours;  ///< Indices into the returned vector of the cells whose sites are Delaunay neighbours.
 };
 
 /// Computes the Voronoi cell of every distinct site, clipped to `box`.
@@ -30,6 +31,11 @@ struct VoronoiCell {
 /// Sites may lie outside the box; cells that do not intersect the box are left out.
 /// Works for any number of sites, including 0, 1, 2 and all sites on one line.
 std::vector<VoronoiCell> ComputeClippedCells(const std::vector<Point_2>& sites, const Box& box);
+
+/// One colour index in [0, palette_size) per cell, different for every pair of neighbours (cells[i].neighbours).
+/// Always succeeds for palette_size >= 6, because the Delaunay graph is planar.
+/// preferred[i] (or -1) is kept when no neighbour coloured before it uses it; a wrong-sized `preferred` means none.
+std::vector<int> ColourCells(const std::vector<VoronoiCell>& cells, int palette_size, const std::vector<int>& preferred);
 
 /// Writes one "x y" line per point, with enough digits to read back the same doubles.
 /// Returns false if the file cannot be written completely.
