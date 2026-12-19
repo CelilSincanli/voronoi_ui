@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Voronoi Diagram Playground
+Comment=Place points and explore their Voronoi diagram
+Exec=voronoi_ui
+Icon=voronoi_ui
+Terminal=false
+Categories=Education;Science;Math;

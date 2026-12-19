@@ -6,6 +6,33 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace {
+
+// Finds the UI font: $VORONOI_UI_FONT, then Nasalization in the source tree (ASSET_PATH),
+// then DejaVu Sans from the system. The Nasalization licence does not allow redistribution,
+// so release packages do not contain it and use DejaVu Sans (package fonts-dejavu-core).
+// Returns an empty string if none of them exists.
+std::string FindFontFile() {
+    namespace fs = std::filesystem;
+    std::vector<fs::path> candidates;
+    if (const char* env = std::getenv("VORONOI_UI_FONT")) candidates.emplace_back(env);
+    candidates.push_back(fs::path(ASSET_PATH) / "nasalization" / "nasalization rg.ttf");
+    candidates.emplace_back("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
+    std::error_code ec;
+    for (const fs::path& file : candidates) {
+        if (fs::is_regular_file(file, ec)) return file.string();
+    }
+    return {};
+}
+
+}  // namespace
+
 // Callback for GLFW errors
 void glfw_error_callback(int error, const char* description) {
     std::cerr << "GLFW Error " << error << ": " << description << std::endl;
@@ -57,12 +84,17 @@ bool VoronoiUI::Initialize() {
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 330");
     // Load fonts
-    ImFont* mainfont = io.Fonts->AddFontFromFileTTF(
-        ASSET_PATH "/nasalization/nasalization rg.ttf", 18.5f, NULL, io.Fonts->GetGlyphRangesDefault());
-     
-    headingFont = io.Fonts->AddFontFromFileTTF(
-        ASSET_PATH "/nasalization/nasalization rg.ttf", 30.0f, NULL, io.Fonts->GetGlyphRangesDefault());
-    
+    const std::string fontFile = FindFontFile();
+    if (fontFile.empty()) {
+        std::cerr << "No UI font found; using the built-in font. "
+                     "Install fonts-dejavu-core or set VORONOI_UI_FONT to a .ttf file." << std::endl;
+        mainFont = io.Fonts->AddFontDefault();
+        headingFont = mainFont;
+    } else {
+        mainFont = io.Fonts->AddFontFromFileTTF(fontFile.c_str(), 18.5f, NULL, io.Fonts->GetGlyphRangesDefault());
+        headingFont = io.Fonts->AddFontFromFileTTF(fontFile.c_str(), 30.0f, NULL, io.Fonts->GetGlyphRangesDefault());
+    }
+
     ImFontConfig fontConfig;
     fontConfig.PixelSnapH = true;
     fontConfig.FontDataOwnedByAtlas = false;
